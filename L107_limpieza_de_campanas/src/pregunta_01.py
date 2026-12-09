@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pandas as pd
 
 
@@ -42,5 +44,49 @@ def clean_campaign_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         0,1,261,...,2022-05-13
         ...
     """
+    activity_dir = Path(__file__).resolve().parents[1]
+    data_dir = activity_dir / "data"
+    submission_dir = activity_dir / "submission"
+    submission_dir.mkdir(parents=True, exist_ok=True)
 
-    raise NotImplementedError
+    files = sorted(data_dir.glob("bank-marketing-campaing-*.csv.gz"))
+    df = pd.concat((pd.read_csv(f) for f in files), ignore_index=True)
+
+    client = pd.DataFrame(
+        {
+            "client_id": df["client_id"],
+            "age": df["age"],
+            "job": df["job"].str.replace(".", "", regex=False).str.replace("-", "_", regex=False),
+            "marital": df["marital"],
+            "education": df["education"]
+            .str.replace(".", "_", regex=False)
+            .replace("unknown", pd.NA),
+            "credit_default": (df["credit_default"] == "yes").astype(int),
+            "mortgage": (df["mortgage"] == "yes").astype(int),
+        }
+    )
+
+    last_contact_date = pd.to_datetime(
+        "2022-" + df["month"].astype(str) + "-" + df["day"].astype(str),
+        format="%Y-%b-%d",
+    ).dt.strftime("%Y-%m-%d")
+
+    campaign = pd.DataFrame(
+        {
+            "client_id": df["client_id"],
+            "number_contacts": df["number_contacts"],
+            "contact_duration": df["contact_duration"],
+            "previous_campaign_contacts": df["previous_campaign_contacts"],
+            "previous_outcome": (df["previous_outcome"] == "success").astype(int),
+            "campaign_outcome": (df["campaign_outcome"] == "yes").astype(int),
+            "last_contact_date": last_contact_date,
+        }
+    )
+
+    economics = df[["client_id", "cons_price_idx", "euribor_three_months"]].copy()
+
+    client.to_csv(submission_dir / "client.csv", index=False)
+    campaign.to_csv(submission_dir / "campaign.csv", index=False)
+    economics.to_csv(submission_dir / "economics.csv", index=False)
+
+    return client, campaign, economics

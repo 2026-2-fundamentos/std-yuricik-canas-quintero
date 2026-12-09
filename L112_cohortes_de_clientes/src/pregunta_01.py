@@ -1,3 +1,8 @@
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import pandas as pd
 
 
@@ -43,5 +48,71 @@ def build_cohort_analysis() -> pd.DataFrame:
         2022-01,1,26,100,0.26
         ...
     """
+    activity_dir = Path(__file__).resolve().parents[1]
+    data_path = activity_dir / "data" / "sales.csv.gz"
+    submission_dir = activity_dir / "submission"
+    submission_dir.mkdir(parents=True, exist_ok=True)
 
-    raise NotImplementedError
+    df = pd.read_csv(data_path)
+    df["order_period"] = pd.to_datetime(df["OrderDate"]).dt.to_period("M")
+    df["cohort_period"] = df.groupby("CustomerID")["order_period"].transform("min")
+    df["cohort_month"] = df["cohort_period"].astype(str)
+    df["period_index"] = (
+        (df["order_period"].dt.year - df["cohort_period"].dt.year) * 12
+        + (df["order_period"].dt.month - df["cohort_period"].dt.month)
+    )
+
+    retention = (
+        df.groupby(["cohort_month", "period_index"], as_index=False)["CustomerID"]
+        .nunique()
+        .rename(columns={"CustomerID": "active_customers"})
+        .sort_values(["cohort_month", "period_index"])
+        .reset_index(drop=True)
+    )
+
+    cohort_sizes = retention.loc[
+        retention["period_index"] == 0, ["cohort_month", "active_customers"]
+    ].rename(columns={"active_customers": "cohort_size"})
+
+    retention = retention.merge(cohort_sizes, on="cohort_month", how="left")
+    retention["retention_rate"] = (
+        retention["active_customers"] / retention["cohort_size"]
+    )
+    retention = retention[
+        [
+            "cohort_month",
+            "period_index",
+            "active_customers",
+            "cohort_size",
+            "retention_rate",
+        ]
+    ]
+
+    retention.to_csv(submission_dir / "cohort_retention.csv", index=False)
+
+    pivot = retention.pivot(
+        index="cohort_month", columns="period_index", values="retention_rate"
+    )
+    fig, ax = plt.subplots(figsize=(10, 6))
+    im = ax.imshow(pivot.values * 100, cmap="YlGnBu", aspect="auto", vmin=0, vmax=100)
+    ax.set_xticks(range(len(pivot.columns)))
+    ax.set_xticklabels(pivot.columns)
+    ax.set_yticks(range(len(pivot.index)))
+    ax.set_yticklabels(pivot.index)
+    ax.set_xlabel("Period Index (Months)")
+    ax.set_ylabel("Cohort Month")
+    ax.set_title("Customer Cohort Retention (%)")
+
+    for i in range(len(pivot.index)):
+        for j in range(len(pivot.columns)):
+            val = pivot.values[i, j]
+            if pd.notna(val):
+                color = "white" if val > 0.5 else "black"
+                ax.text(j, i, f"{val * 100:.1f}%", ha="center", va="center", color=color)
+
+    fig.colorbar(im, ax=ax, label="Retention (%)")
+    fig.tight_layout()
+    fig.savefig(submission_dir / "cohort_retention_heatmap.png", dpi=150)
+    plt.close(fig)
+
+    return retention

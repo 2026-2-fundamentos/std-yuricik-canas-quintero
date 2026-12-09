@@ -1,9 +1,14 @@
+from pathlib import Path
+
+import pandas as pd
+
+
 def pregunta_01():
     """
     Las frases de este laboratorio no están en una tabla, sino en miles de
     archivos de texto organizados en carpetas. Dentro de `data/` hay dos
     carpetas, `train/` y `test/`, y cada una contiene las carpetas
-    `negative/`, `neutral/` y `positive/`. Cada archivo `.txt` contiene una
+    `negative/`, `neutral` y `positive/`. Cada archivo `.txt` contiene una
     frase, y la carpeta donde se encuentra indica su sentimiento.
 
     Su tarea es construir un dataset para cada división y guardarlo en:
@@ -25,5 +30,17 @@ def pregunta_01():
         "Cardona slowed her vehicle , turned around ...",neutral
         ...
     """
+    activity_dir = Path(__file__).resolve().parents[1]
+    data_dir = activity_dir / "data"
+    submission_dir = activity_dir / "submission"
+    submission_dir.mkdir(parents=True, exist_ok=True)
 
-    raise NotImplementedError
+    for split in ("train", "test"):
+        split_dir = data_dir / split
+        rows = []
+        for target_dir in sorted(p for p in split_dir.iterdir() if p.is_dir()):
+            for txt_file in sorted(target_dir.glob("*.txt")):
+                phrase = txt_file.read_text(encoding="utf-8").strip()
+                rows.append({"phrase": phrase, "target": target_dir.name})
+        df = pd.DataFrame(rows, columns=["phrase", "target"])
+        df.to_csv(submission_dir / f"{split}_dataset.csv", index=False)
